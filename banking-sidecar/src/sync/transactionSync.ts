@@ -337,7 +337,10 @@ export async function syncAccountTransactions(
   )
     .toISOString()
     .slice(0, 10)
-  const dateFrom = input.account.importFrom || defaultFrom
+  const normalizedImportFrom = input.account.importFrom
+    ? input.account.importFrom.slice(0, 10)
+    : undefined
+  const dateFrom = normalizedImportFrom || defaultFrom
 
   const allIncoming: ProviderTransaction[] = []
   let continuationKey: string | undefined
@@ -368,7 +371,7 @@ export async function syncAccountTransactions(
   }
 
   const { toInsert } = applySyncBatch(input.existingRecords, allIncoming, input.account.id, {
-    importFrom: input.account.importFrom || undefined,
+    importFrom: normalizedImportFrom,
   })
 
   return {

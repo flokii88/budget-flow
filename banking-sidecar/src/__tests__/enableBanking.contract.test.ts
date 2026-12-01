@@ -206,4 +206,44 @@ describe('EnableBankingProvider contract', () => {
       /environment mismatch/i,
     )
   })
+
+  it('handles nullable optional fields and formats PocketBase date_from as YYYY-MM-DD', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      mockJsonResponse({
+        transactions: [
+          {
+            entry_reference: 'ce-tx-1',
+            transaction_amount: { currency: 'EUR', amount: '42.90' },
+            credit_debit_indicator: 'DBIT',
+            status: 'BOOK',
+            booking_date: '2026-11-25',
+            value_date: null,
+            transaction_date: null,
+            remittance_information: ['CB SUPERMARCHE'],
+            creditor: null,
+            debtor: null,
+          },
+        ],
+        continuation_key: null,
+      }),
+    )
+
+    const provider = new EnableBankingProvider({
+      appId: 'app-kid-42',
+      privateKeyPem: testPrivateKeyPem,
+      environment: 'PRODUCTION',
+      fetchImpl: fetchMock,
+    })
+
+    const res = await provider.fetchTransactions({
+      accountUid: 'acc-uid-1',
+      dateFrom: '2026-11-21 00:00:00.000Z',
+    })
+
+    const [calledUrl] = fetchMock.mock.calls[0] as [string]
+    expect(calledUrl).toContain('date_from=2026-11-21&transaction_status=BOOK')
+    expect(res.continuationKey).toBeUndefined()
+    expect(res.transactions).toHaveLength(1)
+    expect(res.transactions[0]?.bookingDate).toBe('2026-11-25')
+  })
 })

@@ -50,11 +50,11 @@ const accountResourceSchema = z.object({
   identification_hash: z.string().min(1),
   account_id: z
     .object({
-      iban: z.string().optional(),
+      iban: z.string().nullish(),
     })
-    .optional(),
-  name: z.string().optional(),
-  currency: z.string().min(3).max(8).optional(),
+    .nullish(),
+  name: z.string().nullish(),
+  currency: z.string().min(3).max(8).nullish(),
 })
 
 const sessionResponseSchema = z.object({
@@ -82,24 +82,24 @@ const applicationResponseSchema = z.object({
 })
 
 const transactionItemSchema = z.object({
-  entry_reference: z.string().min(1).optional(),
+  entry_reference: z.string().min(1).nullish(),
   transaction_amount: z.object({
     currency: z.string().min(3).max(8),
     amount: z.string().min(1),
   }),
   credit_debit_indicator: z.enum(['CRDT', 'DBIT']),
-  status: z.string().min(1).default('BOOK'),
-  booking_date: z.string().optional(),
-  value_date: z.string().optional(),
-  transaction_date: z.string().optional(),
-  remittance_information: z.array(z.string()).optional(),
-  creditor: z.object({ name: z.string().optional() }).optional(),
-  debtor: z.object({ name: z.string().optional() }).optional(),
+  status: z.string().min(1).nullish(),
+  booking_date: z.string().nullish(),
+  value_date: z.string().nullish(),
+  transaction_date: z.string().nullish(),
+  remittance_information: z.array(z.string()).nullish(),
+  creditor: z.object({ name: z.string().nullish() }).nullish(),
+  debtor: z.object({ name: z.string().nullish() }).nullish(),
 })
 
 const transactionsResponseSchema = z.object({
   transactions: z.array(transactionItemSchema),
-  continuation_key: z.string().min(1).optional(),
+  continuation_key: z.string().min(1).nullish(),
 })
 
 /**
@@ -264,11 +264,11 @@ export class EnableBankingProvider implements BankProvider {
 
   async fetchTransactions(input: FetchTransactionsInput): Promise<FetchTransactionsResult> {
     const params = new URLSearchParams({
-      date_from: input.dateFrom,
+      date_from: input.dateFrom.slice(0, 10),
       transaction_status: 'BOOK',
     })
     if (input.dateTo) {
-      params.set('date_to', input.dateTo)
+      params.set('date_to', input.dateTo.slice(0, 10))
     }
     if (input.continuationKey) {
       params.set('continuation_key', input.continuationKey)
@@ -282,17 +282,17 @@ export class EnableBankingProvider implements BankProvider {
 
     return {
       transactions: data.transactions.map((tx) => ({
-        entryReference: tx.entry_reference,
+        entryReference: tx.entry_reference ?? undefined,
         amount: tx.transaction_amount.amount,
         currency: tx.transaction_amount.currency,
         creditDebitIndicator: tx.credit_debit_indicator,
         status: tx.status ?? 'BOOK',
         bookingDate: tx.booking_date || tx.transaction_date || tx.value_date || '',
         remittanceInformation: tx.remittance_information ?? [],
-        creditorName: tx.creditor?.name,
-        debtorName: tx.debtor?.name,
+        creditorName: tx.creditor?.name ?? undefined,
+        debtorName: tx.debtor?.name ?? undefined,
       })),
-      continuationKey: data.continuation_key,
+      continuationKey: data.continuation_key ?? undefined,
     }
   }
 
