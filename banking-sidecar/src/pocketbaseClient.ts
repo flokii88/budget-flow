@@ -80,6 +80,7 @@ export interface PocketBaseServiceClient {
     transactionId: string,
     action: 'merge' | 'keep_both',
   ): Promise<void>
+  ensureBankingSchema?(): Promise<void>
 }
 
 const authRefreshSchema = z.object({
@@ -448,5 +449,152 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
         body: JSON.stringify({ dedup_state: 'none' }),
       },
     )
+  }
+
+  /**
+   * Auto-migrates PocketBase collections on sidecar startup via the superuser API
+   * (zero manual pb_migrations mounting required). 100% additive and idempotent.
+   */
+  async ensureBankingSchema(): Promise<void> {
+    const usersRes = await this.adminFetch('/api/collections/users', { method: 'GET' })
+    if (!usersRes.ok) {
+      throw new Error(`Unable to inspect PocketBase users collection (HTTP ${usersRes.status})`)
+    }
+    const usersCol = recordIdSchema.parse(await usersRes.json())
+
+    // 1. Ensure bank_connections (superuser-only: all API rules null)
+    let bankConnectionsId: string
+    const bcCheck = await this.adminFetch('/api/collections/bank_connections', { method: 'GET' })
+    if (bcCheck.ok) {
+      bankConnectionsId = recordIdSchema.parse(await bcCheck.json()).id
+    } else if (bcCheck.status === 404) {
+      const bcCreate = await this.adminFetch('/api/collections', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'bank_connections',
+          type: 'base',
+          listRule: null,
+          viewRule: null,
+          createRule: null,
+          updateRule: null,
+          deleteRule: null,
+          fields: [
+            { name: 'owner', type: 'relation', collectionId: usersCol.id, maxSelect: 1, required: true },
+            { name: 'provider', type: 'select', values: ['enablebanking'], maxSelect: 1, required: true },
+            { name: 'institution_id', type: 'text', required: true, max: 255 },
+            { name: 'institution_name', type: 'text', required: true, max: 255 },
+            { name: 'session_ref', type: 'text', required: true, max: 255 },
+            { name: 'secret_enc', type: 'text', required: true, hidden: true, max: 10000 },
+            {
+              name: 'status',
+              type: 'select',
+              values: ['active', 'expiring', 'expired', 'error', 'revoked'],
+              maxSelect: 1,
+              required: true,
+            },
+            { name: 'consent_expires_at', type: 'date', required: false },
+            { name: 'last_sync_at', type: 'date', required: false },
+            { name: 'last_error', type: 'text', required: false, max: 2000 },
+          ],
+          indexes: [
+            'CREATE UNIQUE INDEX idx_bank_connections_session_ref ON bank_connections (session_ref)',
+          ],
+        }),
+      })
+      if (!bcCreate.ok) {
+        throw new Error(`Failed to create bank_connections collection (HTTP ${bcCreate.status})`)
+      }
+      bankConnectionsId = recordIdSchema.parse(await bcCreate.json()).id
+    } else {
+      throw new Error(`Failed to inspect bank_connections collection (HTTP ${bcCheck.status})`)
+    }
+
+    // 2. Ensure bank_accounts (shared household read D2, sidecar-only writes)
+    let bankAccountsId: string
+    const baCheck = await this.adminFetch('/api/collections/bank_accounts', { method: 'GET' })
+    if (baCheck.ok) {
+      bankAccountsId = recordIdSchema.parse(await baCheck.json()).id
+    } else if (baCheck.status === 404) {
+      const baCreate = await this.adminFetch('/api/collections', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'bank_accounts',
+          type: 'base',
+          listRule: "@request.auth.id != ''",
+          viewRule: "@request.auth.id != ''",
+          createRule: null,
+          updateRule: null,
+          deleteRule: null,
+          fields: [
+            {
+              name: 'connection',
+              type: 'relation',
+              collectionId: bankConnectionsId,
+              maxSelect: 1,
+              cascadeDelete: true,
+              required: true,
+            },
+            { name: 'identification_hash', type: 'text', required: true, max: 255 },
+            { name: 'account_uid', type: 'text', required: true, max: 255 },
+            { name: 'iban_masked', type: 'text', required: false, max: 16 },
+            { name: 'label', type: 'text', required: true, max: 255 },
+            { name: 'currency', type: 'text', required: true, max: 8 },
+            { name: 'sync_enabled', type: 'bool', required: false },
+            { name: 'import_from', type: 'date', required: false },
+            { name: 'balance', type: 'number', required: false },
+            { name: 'balance_at', type: 'date', required: false },
+          ],
+          indexes: [
+            'CREATE UNIQUE INDEX idx_bank_accounts_conn_idhash ON bank_accounts (connection, identification_hash)',
+          ],
+        }),
+      })
+      if (!baCreate.ok) {
+        throw new Error(`Failed to create bank_accounts collection (HTTP ${baCreate.status})`)
+      }
+      bankAccountsId = recordIdSchema.parse(await baCreate.json()).id
+    } else {
+      throw new Error(`Failed to inspect bank_accounts collection (HTTP ${baCheck.status})`)
+    }
+
+    // 3. Ensure additive banking fields & partial unique index on transactions
+    const txRes = await this.adminFetch('/api/collections/transactions', { method: 'GET' })
+    if (!txRes.ok) return
+
+    const txCol = (await txRes.json()) as {
+      fields?: Array<Record<string, unknown>>
+      indexes?: string[]
+    }
+    const existingFields = txCol.fields ?? []
+    const existingNames = new Set(existingFields.map((f) => String(f.name ?? '')))
+    const existingIndexes = txCol.indexes ?? []
+
+    const requiredFields: Array<Record<string, unknown>> = [
+      { name: 'source', type: 'select', values: ['csv', 'manual', 'bank'], maxSelect: 1, required: false },
+      { name: 'external_id', type: 'text', required: false, max: 255 },
+      { name: 'bank_account', type: 'relation', collectionId: bankAccountsId, maxSelect: 1, required: false },
+      { name: 'booking_date', type: 'text', required: false, max: 32 },
+      { name: 'status', type: 'select', values: ['booked', 'pending'], maxSelect: 1, required: false },
+      { name: 'raw_hash', type: 'text', required: false, max: 128 },
+      { name: 'dedup_state', type: 'select', values: ['none', 'suggested', 'merged'], maxSelect: 1, required: false },
+    ]
+
+    const missingFields = requiredFields.filter((f) => !existingNames.has(String(f.name)))
+    const idxSql =
+      "CREATE UNIQUE INDEX idx_tx_bank_account_external_id ON transactions (bank_account, external_id) WHERE external_id != ''"
+    const needsIndex = !existingIndexes.some((idx) => idx.includes('idx_tx_bank_account_external_id'))
+
+    if (missingFields.length > 0 || needsIndex) {
+      const patchRes = await this.adminFetch('/api/collections/transactions', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fields: [...existingFields, ...missingFields],
+          indexes: needsIndex ? [...existingIndexes, idxSql] : existingIndexes,
+        }),
+      })
+      if (!patchRes.ok) {
+        throw new Error(`Failed to patch transactions schema (HTTP ${patchRes.status})`)
+      }
+    }
   }
 }

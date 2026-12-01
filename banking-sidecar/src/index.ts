@@ -45,6 +45,16 @@ async function main(): Promise<void> {
 
   const app = buildServer(config, { provider, pbClient })
 
+  if (config.bankingEnabled && pbClient) {
+    try {
+      await pbClient.ensureBankingSchema()
+      app.log.info('PocketBase banking schema verified / auto-migrated')
+    } catch (err) {
+      app.log.error(err, 'Failed to ensure PocketBase banking schema on startup')
+      process.exit(1)
+    }
+  }
+
   try {
     await app.listen({ host: config.host, port: config.port })
   } catch (err) {

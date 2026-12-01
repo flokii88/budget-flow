@@ -7,7 +7,7 @@ La synchronisation bancaire est une fonctionnalité **optionnelle** et **désact
 ## 1. Prérequis
 
 - Une instance **Budget Flow** exposée en **HTTPS** (obligatoire ; le sidecar refuse de démarrer en HTTP).
-- **PocketBase ≥ 0.23** avec les migrations `pb_migrations/1764624000_add_banking_collections.js` et `1764624100_add_transaction_banking_fields.js` appliquées.
+- **PocketBase ≥ 0.23** : **aucune migration manuelle requise** — au démarrage (`BANKING_ENABLED=true`), `banking-sidecar` crée automatiquement les collections `bank_connections` (règles `null`) et `bank_accounts`, et ajoute les champs bancaires sur `transactions` de façon additive et idempotente via l'API superuser.
 - Un compte développeur gratuit sur le Control Panel **Enable Banking** (https://enablebanking.com/cp/).
 - **Isolation multi-foyers (T13)** : chaque foyer doit disposer de sa **propre instance** dédiée (base `pb_data` + `banking-sidecar` + clé de chiffrement propres). Budget Flow ne fournit pas de mode multi-tenant mutualisé.
 
