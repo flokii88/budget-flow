@@ -73,7 +73,7 @@ Ce document recense les décisions d'architecture, de sécurité et de produit a
 | Phase | Statut | Notes |
 |---|---|---|
 | Phase 0 — Fondations | Terminée (01/12/2026) | Branche `feature/open-banking`, Vitest/ESLint/gitleaks/CI, `banking-sidecar/` (`/health` + validation env), module pur `transactionNormalizer`, `AGENTS.md`, `DECISIONS.md`. |
-| Phase 1 — Socle serveur & sécurité | À faire | Migrations PB, AES-256-GCM, `BankProvider` Enable Banking, `connect`/`callback`, tests T1–T4, T6, T7, T12. |
+| Phase 1 — Socle serveur & sécurité | Terminée (01/12/2026) | Migrations PB (`bank_connections` règles `null` + `bank_accounts`), AES-256-GCM (`node:crypto`), `BankProvider` + Enable Banking (`jose` RS256 + Zod), routes `status`/`aspsps`/`connect`/`callback`, rate-limit, Nginx durci, tests T1–T4, T6, T7, T10, T12 verts. |
 | Phase 2 — Synchro idempotente | À faire | Polling, quotas, pagination, retry/circuit breaker, invariants `fast-check`. |
 | Phase 3 — Doublons CSV ↔ banque | À faire | Rapprochement flou, file de validation UI, règles auto + dépenses fixes. |
 | Phase 4 — UI & cycle de vie | À faire | Écran Paramètres, bannières J-14, diagnostic, purge, E2E Playwright, T5, T8, T9, T11. |

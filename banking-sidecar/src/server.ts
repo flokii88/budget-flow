@@ -1,10 +1,35 @@
 import Fastify, { type FastifyInstance } from 'fastify'
+import rateLimit from '@fastify/rate-limit'
+import type { Writable } from 'node:stream'
 import type { SidecarConfig } from './config.js'
 import { createLoggerOptions } from './logger.js'
+import { OAuthStateStore } from './oauthStateStore.js'
+import type { PocketBaseServiceClient } from './pocketbaseClient.js'
+import type { BankProvider } from './providers/bankProvider.js'
+import { registerBankingRoutes } from './routes/banking.js'
 
-export function buildServer(config: SidecarConfig): FastifyInstance {
+export interface BuildServerDependencies {
+  readonly provider?: BankProvider
+  readonly pbClient?: PocketBaseServiceClient
+  readonly stateStore?: OAuthStateStore
+  readonly logStream?: Writable
+  readonly rateLimitMax?: number
+  readonly rateLimitTimeWindowMs?: number
+}
+
+export function buildServer(
+  config: SidecarConfig,
+  deps: BuildServerDependencies = {},
+): FastifyInstance {
+  const loggerOptions = createLoggerOptions(config.logLevel)
   const app = Fastify({
-    logger: createLoggerOptions(config.logLevel),
+    logger: deps.logStream ? { ...loggerOptions, stream: deps.logStream } : loggerOptions,
+  })
+
+  void app.register(rateLimit, {
+    max: deps.rateLimitMax ?? 30,
+    timeWindow: deps.rateLimitTimeWindowMs ?? 60_000,
+    allowList: (req) => req.url === '/health',
   })
 
   app.get('/health', async () => {
@@ -23,6 +48,20 @@ export function buildServer(config: SidecarConfig): FastifyInstance {
 
     return base
   })
+
+  if (config.bankingEnabled && deps.provider && deps.pbClient) {
+    const provider = deps.provider
+    const pbClient = deps.pbClient
+    const stateStore = deps.stateStore ?? new OAuthStateStore()
+    void app.register(async (scopedApp) => {
+      registerBankingRoutes(scopedApp, {
+        config,
+        provider,
+        pbClient,
+        stateStore,
+      })
+    })
+  }
 
   return app
 }
