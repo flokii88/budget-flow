@@ -2,14 +2,13 @@ import { useState, useRef, useMemo } from 'react'
 import Papa from 'papaparse'
 import { Transaction, CSVFieldMapping } from '@/lib/types'
 import {
-  autoCategorize,
   dateToMois,
-  parseCSVAmount,
   formatCurrency,
   getCurrencySymbol,
   parseDateToTimestamp,
   resolveTypeForCategory,
 } from '@/lib/utils'
+import { normalizeRawTransaction } from '@/lib/transactionNormalizer'
 import {
   addCategorizationRulePB,
   updateTransactionPB,
@@ -177,53 +176,37 @@ export default function CSVImporter({ onImport }: CSVImporterProps) {
       const libelleSimplifie = mapping.libelle_simplifie
         ? row[mapping.libelle_simplifie] || libelleOp
         : libelleOp
+      const isSingleSignedColumn =
+        Boolean(mapping.debit && mapping.credit && mapping.debit === mapping.credit)
 
-      let debit = 0
-      let credit = 0
+      const normalized = normalizeRawTransaction(
+        {
+          rawDate: row[mapping.date] || '',
+          libelle_operation: libelleOp,
+          libelle_simplifie: libelleSimplifie,
+          ...(isSingleSignedColumn
+            ? { signedAmount: row[mapping.debit] || '0' }
+            : {
+                debitRaw: row[mapping.debit] || '0',
+                creditRaw: row[mapping.credit] || '0',
+              }),
+          categoryOverride: mapping.categorie ? row[mapping.categorie] : null,
+        },
+        categorizationRules,
+        categories,
+      )
 
-      if (mapping.debit && mapping.credit && mapping.debit === mapping.credit) {
-        // Colonne unique de montant avec signe (+ / -)
-        const raw = row[mapping.debit] || '0'
-        const cleaned = raw.replace(/\s/g, '').replace(',', '.').replace(/[^0-9.\-]/g, '')
-        const val = parseFloat(cleaned) || 0
-        if (val < 0) {
-          debit = Math.abs(val)
-          credit = 0
-        } else if (val > 0) {
-          credit = val
-          debit = 0
-        }
-      } else {
-        const debitRaw = row[mapping.debit] || '0'
-        const creditRaw = row[mapping.credit] || '0'
-        debit = parseCSVAmount(debitRaw)
-        credit = parseCSVAmount(creditRaw)
-      }
-
-      if (debit === 0 && credit === 0) continue
-
-      let dateStr = row[mapping.date] || ''
-      if (dateStr.match(/^\d{4}-\d{2}-\d{2}/)) {
-        const [y, m, d] = dateStr.split('-')
-        dateStr = `${d}/${m}/${y}`
-      }
-
-      const isCredit = credit > 0
-      const auto = autoCategorize(libelleSimplifie || libelleOp, categorizationRules, categories)
-      const catFromFile = mapping.categorie ? row[mapping.categorie] : null
-
-      const finalCategory = isCredit ? (catFromFile || 'Revenus') : (catFromFile || auto.categorie)
-      const finalType = isCredit ? 'Revenu' : (resolveTypeForCategory(categories, finalCategory) || auto.type)
+      if (!normalized) continue
 
       txs.push({
-        date: dateStr,
-        mois: dateToMois(dateStr),
-        libelle_simplifie: libelleSimplifie,
-        libelle_operation: libelleOp,
-        categorie: finalCategory,
-        type: finalType,
-        debit: isCredit ? 0 : debit,
-        credit: isCredit ? credit : 0,
+        date: normalized.date,
+        mois: normalized.mois,
+        libelle_simplifie: normalized.libelle_simplifie,
+        libelle_operation: normalized.libelle_operation,
+        categorie: normalized.categorie,
+        type: normalized.type,
+        debit: normalized.debit,
+        credit: normalized.credit,
       })
     }
 

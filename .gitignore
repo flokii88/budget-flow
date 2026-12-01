@@ -1,6 +1,9 @@
 node_modules/
 .env
 .env.local
+.env.banking
 dist/
 build/
 pb_data/
+*.pem
+*.key

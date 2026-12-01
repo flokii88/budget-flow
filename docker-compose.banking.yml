@@ -1,0 +1,47 @@
+# Beta stack for feature/open-banking (uses :beta tags — never impacts :latest)
+# Usage on your server:
+#   cp banking-sidecar/.env.example .env.banking
+#   # Fill .env.banking (never commit it) and set GHCR_REPO (e.g. your-user/budget-familial)
+#   docker compose -f docker-compose.banking.yml pull
+#   docker compose -f docker-compose.banking.yml up -d
+
+services:
+  budget-flow:
+    image: ghcr.io/${GHCR_REPO:?Set GHCR_REPO=owner/repo}:beta
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        - VITE_POCKETBASE_URL=${VITE_POCKETBASE_URL:-http://127.0.0.1:8090}
+    container_name: budget-flow-beta
+    restart: unless-stopped
+    ports:
+      - "${BUDGET_FLOW_PORT:-3002}:80"
+    depends_on:
+      banking-sidecar:
+        condition: service_healthy
+
+  banking-sidecar:
+    image: ghcr.io/${GHCR_REPO:?Set GHCR_REPO=owner/repo}-banking-sidecar:beta
+    build:
+      context: ./banking-sidecar
+      dockerfile: Dockerfile
+    container_name: budget-flow-banking-sidecar-beta
+    restart: unless-stopped
+    env_file:
+      - path: .env.banking
+        required: false
+    environment:
+      - BANKING_ENABLED=${BANKING_ENABLED:-false}
+      - HOST=0.0.0.0
+      - PORT=3001
+    volumes:
+      # Mount your Enable Banking RSA private key read-only from outside the repo
+      - ${ENABLE_BANKING_PRIVATE_KEY_HOST_PATH:-/dev/null}:/run/secrets/enable_banking_private.pem:ro
+    expose:
+      - "3001"
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp

@@ -1,0 +1,32 @@
+title = "Budget Flow — Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "vite-secret-env-var"
+description = "Forbid secret values exposed via VITE_ environment variables"
+regex = '''(?i)VITE_[A-Z0-9_]*(SECRET|PRIVATE_KEY|ENCRYPTION_KEY|PASSWORD|TOKEN)\s*=\s*["']?[^\s"'#]{8,}'''
+tags = ["security", "vite", "open-banking"]
+
+[[rules]]
+id = "banking-encryption-key-literal"
+description = "Hardcoded 256-bit hex banking encryption key"
+regex = '''(?i)BANKING_ENCRYPTION_KEY\s*=\s*["']?[0-9a-f]{64}["']?'''
+tags = ["security", "open-banking"]
+
+[allowlist]
+description = "Allow test fixtures and example env files with placeholder values"
+paths = [
+  '''^\.env\.example$''',
+  '''^banking-sidecar/\.env\.example$''',
+  '''^package-lock\.json$''',
+  '''^banking-sidecar/package-lock\.json$''',
+]
+stopwords = [
+  "replace-with",
+  "example",
+  "changeme",
+  "dummy",
+  "test-only",
+]
