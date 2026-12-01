@@ -871,6 +871,11 @@ export default function TransactionTable({
                           <p className="font-medium text-gray-900 dark:text-white truncate max-w-[240px]">
                             {tx.libelle_simplifie}
                           </p>
+                          {tx.source === 'bank' && (
+                            <span className="badge text-[9px] px-1.5 py-0.2 bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 font-semibold border border-sky-300 dark:border-sky-800 whitespace-nowrap">
+                              {t('banking.sourceBadge')}
+                            </span>
+                          )}
                           {isIgnored && (
                             <span className="badge text-[9px] px-1.5 py-0.2 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 font-semibold border border-amber-300 dark:border-amber-800 whitespace-nowrap">
                               {t('tx.ignoredFromDashboard')}

@@ -37,6 +37,12 @@ export interface Transaction {
   credit: number            // 0 if debit
   ignore_dashboard?: boolean // Si vrai, cette transaction est exclue des calculs du tableau de bord
   fixed_expense_id?: string // ID de la dépense fixe rapprochée manuellement
+  source?: 'csv' | 'manual' | 'bank'
+  external_id?: string
+  bank_account?: string
+  booking_date?: string
+  status?: 'booked' | 'pending'
+  dedup_state?: 'none' | 'suggested' | 'merged'
   created?: string
   updated?: string
 }

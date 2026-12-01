@@ -149,6 +149,22 @@ Un parcours guidé au premier lancement (relançable à tout moment) pour param�
 
 ---
 
+## 🏦 Synchronisation bancaire (optionnelle)
+
+Budget Flow peut, en option, importer automatiquement vos opérations comptabilisées via l'API d'un prestataire agréé (Enable Banking). Cette fonction est **désactivée par défaut**.
+
+- Budget Flow n'est **ni un établissement financier ni un prestataire de services de paiement**, et n'est **pas affilié** à Enable Banking ni à votre banque.
+- Les accès aux comptes sont assurés par Enable Banking, prestataire agréé AISP. Budget Flow ne voit **jamais** vos identifiants bancaires et fonctionne en **lecture seule**.
+- L'application est **auto-hébergée** : vos données restent sur votre serveur. Le projet n'héberge aucun service, n'a pas accès à vos données et n'intègre aucune télémétrie.
+- Vous créez et gardez **vos propres clés** chez le prestataire. Ne les partagez jamais et ne les commitez jamais.
+- Vous êtes responsable de la sécurité de votre instance (HTTPS obligatoire, mises à jour, sauvegardes, accès).
+- Le logiciel est fourni « tel quel », sans garantie, conformément à la licence MIT.
+- Vous utilisez les services d'Enable Banking selon **leurs** conditions générales.
+
+Guide d'installation : [`docs/banking/INSTALL.md`](docs/banking/INSTALL.md) · Signalement d'une faille de sécurité : [`SECURITY.md`](SECURITY.md).
+
+---
+
 ## ☕ Soutenir le projet
 
 Si **Budget Flow** vous aide au quotidien à reprendre le contrôle sur vos finances et à remplacer vos vieux fichiers Excel, vous pouvez soutenir mon travail et m'offrir un café :

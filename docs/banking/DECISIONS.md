@@ -74,7 +74,27 @@ Ce document recense les décisions d'architecture, de sécurité et de produit a
 |---|---|---|
 | Phase 0 — Fondations | Terminée (01/12/2026) | Branche `feature/open-banking`, Vitest/ESLint/gitleaks/CI, `banking-sidecar/` (`/health` + validation env), module pur `transactionNormalizer`, `AGENTS.md`, `DECISIONS.md`. |
 | Phase 1 — Socle serveur & sécurité | Terminée (01/12/2026) | Migrations PB (`bank_connections` règles `null` + `bank_accounts`), AES-256-GCM (`node:crypto`), `BankProvider` + Enable Banking (`jose` RS256 + Zod), routes `status`/`aspsps`/`connect`/`callback`, rate-limit, Nginx durci, tests T1–T4, T6, T7, T10, T12 verts. |
-| Phase 2 — Synchro idempotente | À faire | Polling, quotas, pagination, retry/circuit breaker, invariants `fast-check`. |
-| Phase 3 — Doublons CSV ↔ banque | À faire | Rapprochement flou, file de validation UI, règles auto + dépenses fixes. |
-| Phase 4 — UI & cycle de vie | À faire | Écran Paramètres, bannières J-14, diagnostic, purge, E2E Playwright, T5, T8, T9, T11. |
-| Phase 5 — Durcissement & doc | À faire | `docker-compose`, `SECURITY.md`, guide d'installation, `doctor`, templates légaux, audit T1–T13. |
+| Phase 2 — Synchro idempotente | Terminée (01/12/2026) | Migration additive `transactions` (index unique partiel), polling/quotas/pagination/retry/circuit breaker, invariants `fast-check`, test T11. |
+| Phase 3 — Doublons CSV ↔ banque | Terminée (01/12/2026) | Rapprochement flou (`|Δdate| ≤ 3 j`, centimes exacts, similarité libellé → `dedup_state=suggested`), règles auto + dépenses fixes. |
+| Phase 4 — UI & cycle de vie | Terminée (01/12/2026) | Onglet Paramètres → Comptes bancaires (FR/EN), bannière J-14, badge `Banque`, confirmation foyer partagé + purge, validation doublons, tests T5, T8, T9. |
+| Phase 5 — Durcissement & doc | Terminée (01/12/2026) | `SECURITY.md`, disclaimers README FR/EN, templates légaux `/legal/privacy` & `/legal/terms`, `INSTALL.md`, `doctor`, `LICENSE` dans l'image Docker. |
+
+---
+
+## Matrice d'audit sécurité T1–T13
+
+| # | Exigence | Preuve / Fichier |
+|---|---|---|
+| T1 | `bank_connections` inaccessible via API utilisateur (`null`) | `banking-sidecar/src/__tests__/bankingRoutes.security.test.ts` + `pb_migrations/1764624000_add_banking_collections.js` |
+| T2 | Routes sidecar protégées → `401` sans jeton PB valide | `banking-sidecar/src/__tests__/bankingRoutes.security.test.ts` |
+| T3 | `callback` rejette `state` absent/inconnu/expiré/rejoué | `banking-sidecar/src/__tests__/bankingRoutes.security.test.ts` |
+| T4 | `redirect_uri` client ignoré (config serveur uniquement) | `banking-sidecar/src/__tests__/bankingRoutes.security.test.ts` |
+| T5 | Aucun secret serveur ni `VITE_*` secret dans le front | `src/lib/__tests__/bankingSecurity.test.ts` |
+| T6 | Aucun token/IBAN/clé/secret dans les logs Pino | `banking-sidecar/src/__tests__/bankingRoutes.security.test.ts` |
+| T7 | `secret_enc` AES-256-GCM (IV unique, tag vérifié, clé erronée) | `banking-sidecar/src/__tests__/crypto.test.ts` |
+| T8 | Libellés HTML/JS traités comme texte inerte (0 `dangerouslySetInnerHTML`) | `src/lib/__tests__/bankingSecurity.test.ts` |
+| T9 | Déconnexion = révocation distante + purge locale | `banking-sidecar/src/__tests__/bankingRoutes.security.test.ts` |
+| T10 | Rate limiting → `429` au-delà du seuil | `banking-sidecar/src/__tests__/bankingRoutes.security.test.ts` |
+| T11 | Consentement expiré → arrêt sans boucle de retry | `banking-sidecar/src/__tests__/transactionSync.test.ts` |
+| T12 | Refus de démarrer sans HTTPS / clé 256 bits / config valide | `banking-sidecar/src/__tests__/config.test.ts` |
+| T13 | Isolation multi-foyers par instance dédiée | Documentée dans `docs/banking/INSTALL.md` (§1) |

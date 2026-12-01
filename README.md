@@ -149,6 +149,22 @@ A guided walkthrough on first launch (which can be relaunched anytime from Setti
 
 ---
 
+## 🏦 Bank Synchronization (Optional)
+
+Budget Flow can optionally import your booked transactions automatically via the API of a licensed provider (Enable Banking). This feature is **disabled by default**.
+
+- Budget Flow is **neither a financial institution nor a payment service provider**, and is **not affiliated** with Enable Banking or your bank.
+- Account access is provided by Enable Banking, a licensed AISP. Budget Flow **never** sees your banking credentials and operates in **read-only** mode.
+- The application is **self-hosted**: your data stays on your own server. The project hosts no service, has no access to your data, and includes no telemetry.
+- You create and keep **your own keys** with the provider. Never share or commit them.
+- You are responsible for securing your instance (HTTPS mandatory, updates, backups, access control).
+- The software is provided "as is", without warranty, under the MIT license.
+- You use Enable Banking's services under **their** terms and conditions.
+
+Installation guide: [`docs/banking/INSTALL.md`](docs/banking/INSTALL.md) · Security vulnerability reporting: [`SECURITY.md`](SECURITY.md).
+
+---
+
 ## ☕ Support the Project
 
 If **Budget Flow** helps you take back control of your finances and replace your old Excel spreadsheets, you can support my work and buy me a coffee:

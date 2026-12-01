@@ -1,16 +1,17 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams, Navigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Database, Receipt, Tag, Columns3, Sparkles, Languages } from 'lucide-react'
+import { Settings as SettingsIcon, Database, Receipt, Tag, Columns3, Sparkles, Languages, Landmark } from 'lucide-react'
 import FixedExpensesManager from '@/components/settings/FixedExpensesManager'
 import BudgetRulesEditor from '@/components/settings/BudgetRulesEditor'
 import CategoriesTypesManager from '@/components/settings/CategoriesTypesManager'
 import SwimlaneRulesManager from '@/components/settings/SwimlaneRulesManager'
 import DataManagement from '@/components/settings/DataManagement'
+import BankingSettingsManager from '@/components/banking/BankingSettingsManager'
 import { useTranslation } from '@/i18n'
 import { Language } from '@/lib/types'
 
-type Tab = 'budget' | 'categories' | 'swimlanes' | 'depenses' | 'data'
-const VALID_TABS: Tab[] = ['budget', 'categories', 'swimlanes', 'depenses', 'data']
+type Tab = 'budget' | 'categories' | 'swimlanes' | 'depenses' | 'banking' | 'data'
+const VALID_TABS: Tab[] = ['budget', 'categories', 'swimlanes', 'depenses', 'banking', 'data']
 
 export default function Settings() {
   const { t, language, setLanguage } = useTranslation()
@@ -39,6 +40,7 @@ export default function Settings() {
     { id: 'categories', label: t('settings.tabCategories'), icon: Tag },
     { id: 'swimlanes', label: t('settings.tabSwimlanes'), icon: Columns3 },
     { id: 'depenses', label: t('settings.tabFixed'), icon: Receipt },
+    { id: 'banking', label: t('settings.tabBanking'), icon: Landmark },
     { id: 'data', label: t('settings.tabData'), icon: Database },
   ]
 
@@ -116,6 +118,7 @@ export default function Settings() {
       {tab === 'categories' && <CategoriesTypesManager />}
       {tab === 'swimlanes' && <SwimlaneRulesManager />}
       {tab === 'depenses' && <FixedExpensesManager />}
+      {tab === 'banking' && <BankingSettingsManager />}
       {tab === 'data' && <DataManagement />}
     </div>
   )
