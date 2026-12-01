@@ -59,6 +59,7 @@ function makeMockProvider(): BankProvider {
       ],
     }),
     closeSession: vi.fn().mockResolvedValue(undefined),
+    fetchTransactions: vi.fn().mockResolvedValue({ transactions: [] }),
     verifyApplicationEnvironment: vi.fn().mockResolvedValue(undefined),
   }
 }
@@ -72,6 +73,49 @@ function makeMockPbClient(): PocketBaseServiceClient {
       return null
     }),
     upsertConnectionAndAccounts: vi.fn().mockResolvedValue({ connectionId: 'conn-1' }),
+    listConnectionsWithAccounts: vi.fn().mockResolvedValue([
+      {
+        id: 'conn-1',
+        owner: 'user-1',
+        provider: 'enablebanking',
+        institution_id: 'FI:Mock ASPSP',
+        institution_name: 'Mock ASPSP',
+        session_ref: 'sess-secret-999',
+        secret_enc: 'v1:encrypted-secret-blob',
+        status: 'active',
+        consent_expires_at: '2027-05-01T00:00:00Z',
+        last_sync_at: '2026-11-20T10:00:00Z',
+        last_error: '',
+        accounts: [
+          {
+            id: 'acc-1',
+            connection: 'conn-1',
+            identification_hash: 'hash-1',
+            account_uid: 'uid-1',
+            iban_masked: '****0189',
+            label: 'Compte Courant',
+            currency: 'EUR',
+            sync_enabled: true,
+            import_from: '2026-11-01',
+          },
+        ],
+      },
+    ]),
+    getConnectionById: vi.fn().mockResolvedValue({
+      id: 'conn-1',
+      owner: 'user-1',
+      provider: 'enablebanking',
+      institution_id: 'FI:Mock ASPSP',
+      institution_name: 'Mock ASPSP',
+      session_ref: 'sess-secret-999',
+      secret_enc: 'v1:encrypted-secret-blob',
+      status: 'active',
+      consent_expires_at: '2027-05-01T00:00:00Z',
+      last_sync_at: '',
+      last_error: '',
+      accounts: [],
+    }),
+    deleteConnectionAndPurge: vi.fn().mockResolvedValue({ deletedTransactions: 3 }),
   }
 }
 
@@ -299,5 +343,32 @@ describe('Phase 1 Security Tests (T1, T2, T3, T4, T6, T10)', () => {
     expect(r1.statusCode).toBe(200)
     expect(r2.statusCode).toBe(200)
     expect(r3.statusCode).toBe(429)
+  })
+
+  it('T9: disconnect revokes remote session at aggregator AND purges local tokens/connection', async () => {
+    const provider = makeMockProvider()
+    const pbClient = makeMockPbClient()
+    app = buildServer(makeEnabledConfig(), { provider, pbClient })
+
+    // Also verify GET /connections never exposes secret_enc or session_ref
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/api/banking/connections',
+      headers: { authorization: 'Bearer valid-pb-user-token' },
+    })
+    expect(listRes.statusCode).toBe(200)
+    expect(listRes.body).not.toContain('v1:encrypted-secret-blob')
+    expect(listRes.body).not.toContain('sess-secret-999')
+
+    const delRes = await app.inject({
+      method: 'DELETE',
+      url: '/api/banking/connections/conn-1?purgeTransactions=true',
+      headers: { authorization: 'Bearer valid-pb-user-token' },
+    })
+    expect(delRes.statusCode).toBe(200)
+    expect(provider.closeSession).toHaveBeenCalledWith('sess-secret-999')
+    expect(pbClient.deleteConnectionAndPurge).toHaveBeenCalledWith('conn-1', {
+      purgeTransactions: true,
+    })
   })
 })

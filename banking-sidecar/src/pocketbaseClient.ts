@@ -1,5 +1,11 @@
 import { z } from 'zod'
 import type { BankAccountSummary } from './providers/bankProvider.js'
+import type { StoredTransactionRecord, ConsentStatus } from './sync/transactionSync.js'
+import type {
+  BudgetCategoryLike,
+  CategorizationRuleLike,
+  FixedExpenseLike,
+} from './sync/reconciliation.js'
 
 export interface AuthenticatedUser {
   readonly id: string
@@ -17,9 +23,63 @@ export interface UpsertConnectionInput {
   readonly accounts: readonly BankAccountSummary[]
 }
 
+export interface BankAccountRecord {
+  readonly id: string
+  readonly connection: string
+  readonly identification_hash: string
+  readonly account_uid: string
+  readonly iban_masked: string
+  readonly label: string
+  readonly currency: string
+  readonly sync_enabled: boolean
+  readonly import_from: string
+  readonly balance?: number
+  readonly balance_at?: string
+}
+
+export interface BankConnectionRecord {
+  readonly id: string
+  readonly owner: string
+  readonly provider: string
+  readonly institution_id: string
+  readonly institution_name: string
+  readonly session_ref: string
+  readonly secret_enc: string
+  readonly status: 'active' | 'expiring' | 'expired' | 'error' | 'revoked'
+  readonly consent_expires_at: string
+  readonly last_sync_at: string
+  readonly last_error: string
+  readonly accounts: readonly BankAccountRecord[]
+}
+
 export interface PocketBaseServiceClient {
   verifyUserToken(token: string): Promise<AuthenticatedUser | null>
   upsertConnectionAndAccounts(input: UpsertConnectionInput): Promise<{ connectionId: string }>
+  listConnectionsWithAccounts?(): Promise<BankConnectionRecord[]>
+  getConnectionById?(connectionId: string): Promise<BankConnectionRecord | null>
+  listExistingTransactions?(): Promise<StoredTransactionRecord[]>
+  listCategorizationContext?(): Promise<{
+    rules: CategorizationRuleLike[]
+    categories: BudgetCategoryLike[]
+    fixedExpenses: FixedExpenseLike[]
+  }>
+  insertTransactionsBatch?(records: readonly StoredTransactionRecord[]): Promise<number>
+  updateConnectionSyncMeta?(
+    connectionId: string,
+    patch: { status?: ConsentStatus | 'error' | 'revoked'; last_sync_at?: string; last_error?: string },
+  ): Promise<void>
+  updateAccountSettings?(
+    accountId: string,
+    patch: { sync_enabled?: boolean; import_from?: string },
+  ): Promise<void>
+  deleteConnectionAndPurge?(
+    connectionId: string,
+    options: { purgeTransactions: boolean },
+  ): Promise<{ deletedTransactions: number }>
+  resolveDedupSuggestion?(
+    transactionId: string,
+    action: 'merge' | 'keep_both',
+  ): Promise<void>
 }
 
 const authRefreshSchema = z.object({
@@ -37,12 +97,8 @@ const recordIdSchema = z.object({
   id: z.string().min(1),
 })
 
-const listRecordsSchema = z.object({
-  items: z.array(
-    z.object({
-      id: z.string().min(1),
-    }),
-  ),
+const listIdSchema = z.object({
+  items: z.array(z.object({ id: z.string().min(1) })),
 })
 
 export interface HttpPocketBaseClientOptions {
@@ -120,7 +176,6 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
     })
 
     if (res.status === 401) {
-      // Refresh superuser token once on expiry
       this.adminToken = null
       const freshToken = await this.getAdminToken()
       res = await this.fetchImpl(`${this.baseUrl}${path}`, {
@@ -161,7 +216,6 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
     const connectionId = createdConn.id
 
     for (const acc of input.accounts) {
-      // Match existing account by stable identification_hash across consent renewals (§17.3)
       const filter = encodeURIComponent(
         `identification_hash="${acc.identificationHash.replace(/"/g, '')}"`,
       )
@@ -172,7 +226,7 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
 
       let existingId: string | null = null
       if (existingRes.ok) {
-        const parsedList = listRecordsSchema.safeParse(await existingRes.json())
+        const parsedList = listIdSchema.safeParse(await existingRes.json())
         existingId = parsedList.success ? (parsedList.data.items[0]?.id ?? null) : null
       }
 
@@ -204,5 +258,195 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
     }
 
     return { connectionId }
+  }
+
+  async listConnectionsWithAccounts(): Promise<BankConnectionRecord[]> {
+    const [connsRes, accsRes] = await Promise.all([
+      this.adminFetch('/api/collections/bank_connections/records?perPage=200', { method: 'GET' }),
+      this.adminFetch('/api/collections/bank_accounts/records?perPage=500', { method: 'GET' }),
+    ])
+    if (!connsRes.ok || !accsRes.ok) return []
+
+    const connsJson = (await connsRes.json()) as { items?: Omit<BankConnectionRecord, 'accounts'>[] }
+    const accsJson = (await accsRes.json()) as { items?: BankAccountRecord[] }
+    const accounts = accsJson.items ?? []
+
+    return (connsJson.items ?? []).map((c) => ({
+      ...c,
+      accounts: accounts.filter((a) => a.connection === c.id),
+    }))
+  }
+
+  async getConnectionById(connectionId: string): Promise<BankConnectionRecord | null> {
+    const all = await this.listConnectionsWithAccounts()
+    return all.find((c) => c.id === connectionId) ?? null
+  }
+
+  async listExistingTransactions(): Promise<StoredTransactionRecord[]> {
+    const res = await this.adminFetch('/api/collections/transactions/records?perPage=1000', {
+      method: 'GET',
+    })
+    if (!res.ok) return []
+    const json = (await res.json()) as { items?: Record<string, unknown>[] }
+    return (json.items ?? []).map((r) => {
+      const debit = typeof r.debit === 'number' ? r.debit : 0
+      const credit = typeof r.credit === 'number' ? r.credit : 0
+      return {
+        id: String(r.id ?? ''),
+        source: (r.source === 'bank' || r.source === 'manual' ? r.source : 'csv') as
+          | 'csv'
+          | 'manual'
+          | 'bank',
+        external_id: String(r.external_id ?? ''),
+        bank_account: String(r.bank_account ?? ''),
+        date: String(r.date ?? ''),
+        booking_date: String(r.booking_date ?? ''),
+        mois: String(r.mois ?? ''),
+        libelle_simplifie: String(r.libelle_simplifie ?? ''),
+        libelle_operation: String(r.libelle_operation ?? ''),
+        categorie: String(r.categorie ?? ''),
+        type: String(r.type ?? ''),
+        debit,
+        credit,
+        debitCents: Math.round(debit * 100),
+        creditCents: Math.round(credit * 100),
+        status: (r.status === 'pending' ? 'pending' : 'booked') as 'booked' | 'pending',
+        raw_hash: String(r.raw_hash ?? ''),
+        dedup_state: (r.dedup_state === 'suggested' || r.dedup_state === 'merged'
+          ? r.dedup_state
+          : 'none') as 'none' | 'suggested' | 'merged',
+      }
+    })
+  }
+
+  async listCategorizationContext(): Promise<{
+    rules: CategorizationRuleLike[]
+    categories: BudgetCategoryLike[]
+    fixedExpenses: FixedExpenseLike[]
+  }> {
+    const [rulesRes, catsRes, fixedRes] = await Promise.all([
+      this.adminFetch('/api/collections/categorization_rules/records?perPage=500', { method: 'GET' }),
+      this.adminFetch('/api/collections/categories/records?perPage=500', { method: 'GET' }),
+      this.adminFetch('/api/collections/fixed_expenses/records?perPage=500', { method: 'GET' }),
+    ])
+
+    const rules = rulesRes.ok
+      ? (((await rulesRes.json()) as { items?: CategorizationRuleLike[] }).items ?? [])
+      : []
+    const categories = catsRes.ok
+      ? (((await catsRes.json()) as { items?: BudgetCategoryLike[] }).items ?? [])
+      : []
+    const fixedExpenses = fixedRes.ok
+      ? (((await fixedRes.json()) as { items?: FixedExpenseLike[] }).items ?? [])
+      : []
+
+    return { rules, categories, fixedExpenses }
+  }
+
+  async insertTransactionsBatch(records: readonly StoredTransactionRecord[]): Promise<number> {
+    let inserted = 0
+    for (const tx of records) {
+      const res = await this.adminFetch('/api/collections/transactions/records', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: tx.date,
+          booking_date: tx.booking_date,
+          mois: tx.mois,
+          libelle_simplifie: tx.libelle_simplifie,
+          libelle_operation: tx.libelle_operation,
+          categorie: tx.categorie,
+          type: tx.type,
+          debit: tx.debit,
+          credit: tx.credit,
+          source: tx.source,
+          external_id: tx.external_id,
+          bank_account: tx.bank_account,
+          status: tx.status,
+          raw_hash: tx.raw_hash,
+          dedup_state: tx.dedup_state,
+          ...(tx.fixed_expense_id ? { fixed_expense_id: tx.fixed_expense_id } : {}),
+        }),
+      })
+      if (res.ok) inserted += 1
+    }
+    return inserted
+  }
+
+  async updateConnectionSyncMeta(
+    connectionId: string,
+    patch: { status?: ConsentStatus | 'error' | 'revoked'; last_sync_at?: string; last_error?: string },
+  ): Promise<void> {
+    await this.adminFetch(`/api/collections/bank_connections/records/${encodeURIComponent(connectionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    })
+  }
+
+  async updateAccountSettings(
+    accountId: string,
+    patch: { sync_enabled?: boolean; import_from?: string },
+  ): Promise<void> {
+    await this.adminFetch(`/api/collections/bank_accounts/records/${encodeURIComponent(accountId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    })
+  }
+
+  async deleteConnectionAndPurge(
+    connectionId: string,
+    options: { purgeTransactions: boolean },
+  ): Promise<{ deletedTransactions: number }> {
+    let deletedTransactions = 0
+    const conn = await this.getConnectionById(connectionId)
+
+    if (options.purgeTransactions && conn) {
+      for (const acc of conn.accounts) {
+        const filter = encodeURIComponent(`bank_account="${acc.id}" && source="bank"`)
+        const txRes = await this.adminFetch(
+          `/api/collections/transactions/records?filter=${filter}&perPage=500`,
+          { method: 'GET' },
+        )
+        if (txRes.ok) {
+          const parsed = listIdSchema.safeParse(await txRes.json())
+          if (parsed.success) {
+            for (const item of parsed.data.items) {
+              const del = await this.adminFetch(
+                `/api/collections/transactions/records/${encodeURIComponent(item.id)}`,
+                { method: 'DELETE' },
+              )
+              if (del.ok) deletedTransactions += 1
+            }
+          }
+        }
+      }
+    }
+
+    // Deleting bank_connections cascades to bank_accounts via schema relation
+    await this.adminFetch(
+      `/api/collections/bank_connections/records/${encodeURIComponent(connectionId)}`,
+      { method: 'DELETE' },
+    )
+
+    return { deletedTransactions }
+  }
+
+  async resolveDedupSuggestion(
+    transactionId: string,
+    action: 'merge' | 'keep_both',
+  ): Promise<void> {
+    if (action === 'merge') {
+      await this.adminFetch(
+        `/api/collections/transactions/records/${encodeURIComponent(transactionId)}`,
+        { method: 'DELETE' },
+      )
+      return
+    }
+    await this.adminFetch(
+      `/api/collections/transactions/records/${encodeURIComponent(transactionId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ dedup_state: 'none' }),
+      },
+    )
   }
 }

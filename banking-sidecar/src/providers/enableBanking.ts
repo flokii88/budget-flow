@@ -4,6 +4,8 @@ import type {
   BankInstitution,
   BankProvider,
   BankSessionResult,
+  FetchTransactionsInput,
+  FetchTransactionsResult,
   StartAuthorizationInput,
   StartAuthorizationResult,
 } from './bankProvider.js'
@@ -77,6 +79,27 @@ const applicationResponseSchema = z.object({
   environment: z.enum(['SANDBOX', 'PRODUCTION']),
   redirect_urls: z.array(z.string()),
   active: z.boolean(),
+})
+
+const transactionItemSchema = z.object({
+  entry_reference: z.string().min(1).optional(),
+  transaction_amount: z.object({
+    currency: z.string().min(3).max(8),
+    amount: z.string().min(1),
+  }),
+  credit_debit_indicator: z.enum(['CRDT', 'DBIT']),
+  status: z.string().min(1).default('BOOK'),
+  booking_date: z.string().optional(),
+  value_date: z.string().optional(),
+  transaction_date: z.string().optional(),
+  remittance_information: z.array(z.string()).optional(),
+  creditor: z.object({ name: z.string().optional() }).optional(),
+  debtor: z.object({ name: z.string().optional() }).optional(),
+})
+
+const transactionsResponseSchema = z.object({
+  transactions: z.array(transactionItemSchema),
+  continuation_key: z.string().min(1).optional(),
 })
 
 /**
@@ -236,6 +259,40 @@ export class EnableBankingProvider implements BankProvider {
         res.status,
         `Failed to close Enable Banking session (HTTP ${res.status})`,
       )
+    }
+  }
+
+  async fetchTransactions(input: FetchTransactionsInput): Promise<FetchTransactionsResult> {
+    const params = new URLSearchParams({
+      date_from: input.dateFrom,
+      transaction_status: 'BOOK',
+    })
+    if (input.dateTo) {
+      params.set('date_to', input.dateTo)
+    }
+    if (input.continuationKey) {
+      params.set('continuation_key', input.continuationKey)
+    }
+
+    const data = await this.requestJson(
+      `/accounts/${encodeURIComponent(input.accountUid)}/transactions?${params.toString()}`,
+      transactionsResponseSchema,
+      { method: 'GET' },
+    )
+
+    return {
+      transactions: data.transactions.map((tx) => ({
+        entryReference: tx.entry_reference,
+        amount: tx.transaction_amount.amount,
+        currency: tx.transaction_amount.currency,
+        creditDebitIndicator: tx.credit_debit_indicator,
+        status: tx.status ?? 'BOOK',
+        bookingDate: tx.booking_date || tx.transaction_date || tx.value_date || '',
+        remittanceInformation: tx.remittance_information ?? [],
+        creditorName: tx.creditor?.name,
+        debtorName: tx.debtor?.name,
+      })),
+      continuationKey: data.continuation_key,
     }
   }
 
