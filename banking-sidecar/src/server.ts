@@ -7,11 +7,14 @@ import { OAuthStateStore } from './oauthStateStore.js'
 import type { PocketBaseServiceClient } from './pocketbaseClient.js'
 import type { BankProvider } from './providers/bankProvider.js'
 import { registerBankingRoutes } from './routes/banking.js'
+import type { AccountQuotaTracker, ConnectionCircuitBreaker } from './sync/transactionSync.js'
 
 export interface BuildServerDependencies {
   readonly provider?: BankProvider
   readonly pbClient?: PocketBaseServiceClient
   readonly stateStore?: OAuthStateStore
+  readonly quotaTracker?: AccountQuotaTracker
+  readonly circuitBreaker?: ConnectionCircuitBreaker
   readonly logStream?: Writable
   readonly rateLimitMax?: number
   readonly rateLimitTimeWindowMs?: number
@@ -59,6 +62,8 @@ export function buildServer(
         provider,
         pbClient,
         stateStore,
+        quotaTracker: deps.quotaTracker,
+        circuitBreaker: deps.circuitBreaker,
       })
     })
   }

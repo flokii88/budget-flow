@@ -31,6 +31,7 @@ const enabledEnvSchema = baseEnvSchema.extend({
   ENABLE_BANKING_ENV: z.enum(['SANDBOX', 'PRODUCTION']),
   ENABLE_BANKING_APP_ID: z.string().min(1),
   ENABLE_BANKING_PRIVATE_KEY_PATH: z.string().min(1),
+  BANKING_SYNC_INTERVAL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
 })
 
 export interface DisabledBankingConfig {
@@ -53,6 +54,7 @@ export interface EnabledBankingConfig {
   readonly enableBankingEnv: 'SANDBOX' | 'PRODUCTION'
   readonly enableBankingAppId: string
   readonly enableBankingPrivateKeyPath: string
+  readonly syncIntervalHours: number
 }
 
 export type SidecarConfig = DisabledBankingConfig | EnabledBankingConfig
@@ -108,5 +110,6 @@ export function parseConfig(env: Record<string, string | undefined>): SidecarCon
     enableBankingEnv: data.ENABLE_BANKING_ENV,
     enableBankingAppId: data.ENABLE_BANKING_APP_ID,
     enableBankingPrivateKeyPath: data.ENABLE_BANKING_PRIVATE_KEY_PATH,
+    syncIntervalHours: data.BANKING_SYNC_INTERVAL_HOURS,
   }
 }

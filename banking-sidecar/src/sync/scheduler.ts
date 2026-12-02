@@ -1,11 +1,11 @@
 export interface SyncSchedulerOptions {
-  /** Default: 6 hours (4 syncs/day, matching PSD2 unattended access limits) */
+  /** Default: 12 hours (2 automatic syncs/day, leaving headroom within PSD2 4/day limits) */
   readonly intervalMs?: number
   readonly onTick: () => Promise<void>
   readonly onError?: (err: unknown) => void
 }
 
-const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000
+export const DEFAULT_SYNC_INTERVAL_MS = 12 * 60 * 60 * 1000
 
 export class SyncScheduler {
   private readonly intervalMs: number
@@ -15,7 +15,7 @@ export class SyncScheduler {
   private running = false
 
   constructor(options: SyncSchedulerOptions) {
-    this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
+    this.intervalMs = options.intervalMs ?? DEFAULT_SYNC_INTERVAL_MS
     this.onTick = options.onTick
     this.onError = options.onError
   }

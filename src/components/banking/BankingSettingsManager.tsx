@@ -243,30 +243,18 @@ export default function BankingSettingsManager() {
 
       {/* Connect new bank */}
       <div className="card p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-primary-50 dark:bg-primary-950/50 text-primary-600 dark:text-primary-400">
-              <Landmark className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-                {t('banking.title')}
-              </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {t('banking.subtitle')}
-              </p>
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-primary-50 dark:bg-primary-950/50 text-primary-600 dark:text-primary-400">
+            <Landmark className="w-5 h-5" />
           </div>
-
-          <button
-            type="button"
-            onClick={handleSyncNow}
-            disabled={isSyncing || connections.length === 0}
-            className="btn-secondary text-xs py-2 px-3.5 flex items-center gap-2 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? t('banking.syncing') : t('banking.syncNowBtn')}</span>
-          </button>
+          <div>
+            <h2 className="text-base font-semibold text-gray-900 dark:text-white">
+              {t('banking.title')}
+            </h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {t('banking.subtitle')}
+            </p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
@@ -324,16 +312,27 @@ export default function BankingSettingsManager() {
 
       {/* Connected banks & diagnostic */}
       <div className="card p-6 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-primary-500" />
             {t('banking.connectionsTitle')}
           </h3>
-          {status.environment && (
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
-              {status.environment}
-            </span>
-          )}
+          <div className="flex items-center gap-2.5">
+            {status.environment && (
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                {status.environment}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleSyncNow}
+              disabled={isSyncing || connections.length === 0}
+              className="btn-secondary text-xs py-2 px-3.5 flex items-center gap-2 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? t('banking.syncing') : t('banking.syncNowBtn')}</span>
+            </button>
+          </div>
         </div>
 
         {loadingConnections ? (

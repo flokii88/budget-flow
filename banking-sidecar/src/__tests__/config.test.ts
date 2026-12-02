@@ -34,7 +34,26 @@ describe('parseConfig', () => {
       expect(cfg.publicBaseUrl).toBe('https://budget.example.com')
       expect(cfg.enableBankingEnv).toBe('SANDBOX')
       expect(cfg.enableBankingAppId).toBe('app-id-123')
+      expect(cfg.syncIntervalHours).toBe(12)
     }
+  })
+
+  it('allows overriding BANKING_SYNC_INTERVAL_HOURS within valid bounds', () => {
+    const cfg = parseConfig({
+      ...VALID_ENABLED_ENV,
+      BANKING_SYNC_INTERVAL_HOURS: '6',
+    })
+    expect(cfg.bankingEnabled).toBe(true)
+    if (cfg.bankingEnabled) {
+      expect(cfg.syncIntervalHours).toBe(6)
+    }
+
+    expect(() =>
+      parseConfig({
+        ...VALID_ENABLED_ENV,
+        BANKING_SYNC_INTERVAL_HOURS: '0',
+      }),
+    ).toThrow(ConfigError)
   })
 
   it('T12: refuses to start when BANKING_ENABLED=true and PUBLIC_BASE_URL is not HTTPS', () => {
