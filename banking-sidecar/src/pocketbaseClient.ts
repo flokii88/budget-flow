@@ -109,12 +109,33 @@ export interface HttpPocketBaseClientOptions {
   readonly fetchImpl?: typeof fetch
 }
 
+const jwtPayloadSchema = z.object({
+  exp: z.number().optional(),
+})
+
+function isJwtExpiringSoon(token: string, skewSeconds = 60): boolean {
+  const parts = token.split('.')
+  if (parts.length !== 3) return false
+  const payloadSegment = parts[1]
+  if (!payloadSegment) return false
+  try {
+    const decoded: unknown = JSON.parse(Buffer.from(payloadSegment, 'base64url').toString('utf8'))
+    const parsed = jwtPayloadSchema.safeParse(decoded)
+    if (!parsed.success || parsed.data.exp === undefined) return false
+    return Date.now() >= (parsed.data.exp - skewSeconds) * 1000
+  } catch {
+    return false
+  }
+}
+
 export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
   private readonly baseUrl: string
   private readonly adminEmail: string
   private readonly adminPassword: string
   private readonly fetchImpl: typeof fetch
   private adminToken: string | null = null
+  private adminTokenGeneration = 0
+  private adminTokenPromise: Promise<string> | null = null
 
   constructor(options: HttpPocketBaseClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
@@ -144,8 +165,7 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
     }
   }
 
-  private async getAdminToken(): Promise<string> {
-    if (this.adminToken) return this.adminToken
+  private async authenticateAdmin(): Promise<string> {
     const res = await this.fetchImpl(
       `${this.baseUrl}/api/collections/_superusers/auth-with-password`,
       {
@@ -162,12 +182,25 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
     }
     const parsed = superuserAuthSchema.parse(await res.json())
     this.adminToken = parsed.token
+    this.adminTokenGeneration += 1
     return parsed.token
   }
 
-  private async adminFetch(path: string, init: RequestInit = {}): Promise<Response> {
-    const token = await this.getAdminToken()
-    let res = await this.fetchImpl(`${this.baseUrl}${path}`, {
+  private async getAdminToken(): Promise<string> {
+    if (this.adminToken && !isJwtExpiringSoon(this.adminToken)) {
+      return this.adminToken
+    }
+    if (this.adminTokenPromise) {
+      return this.adminTokenPromise
+    }
+    this.adminTokenPromise = this.authenticateAdmin().finally(() => {
+      this.adminTokenPromise = null
+    })
+    return this.adminTokenPromise
+  }
+
+  private async doAdminRequest(path: string, token: string, init: RequestInit): Promise<Response> {
+    return this.fetchImpl(`${this.baseUrl}${path}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -175,18 +208,21 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
         ...(init.headers as Record<string, string> | undefined),
       },
     })
+  }
 
-    if (res.status === 401) {
-      this.adminToken = null
+  private async adminFetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const token = await this.getAdminToken()
+    const generation = this.adminTokenGeneration
+    let res = await this.doAdminRequest(path, token, init)
+
+    // PocketBase treats expired/invalid tokens as unauthenticated guests, which yields
+    // HTTP 403 Forbidden (not 401) on superuser-only collections (listRule/createRule = null).
+    if (res.status === 401 || res.status === 403) {
+      if (this.adminTokenGeneration === generation) {
+        this.adminToken = null
+      }
       const freshToken = await this.getAdminToken()
-      res = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        ...init,
-        headers: {
-          Authorization: `Bearer ${freshToken}`,
-          'Content-Type': 'application/json',
-          ...(init.headers as Record<string, string> | undefined),
-        },
-      })
+      res = await this.doAdminRequest(path, freshToken, init)
     }
 
     return res
@@ -266,7 +302,12 @@ export class HttpPocketBaseServiceClient implements PocketBaseServiceClient {
       this.adminFetch('/api/collections/bank_connections/records?perPage=200', { method: 'GET' }),
       this.adminFetch('/api/collections/bank_accounts/records?perPage=500', { method: 'GET' }),
     ])
-    if (!connsRes.ok || !accsRes.ok) return []
+    if (!connsRes.ok) {
+      throw new Error(`Failed to fetch bank_connections (HTTP ${connsRes.status})`)
+    }
+    if (!accsRes.ok) {
+      throw new Error(`Failed to fetch bank_accounts (HTTP ${accsRes.status})`)
+    }
 
     const connsJson = (await connsRes.json()) as { items?: Omit<BankConnectionRecord, 'accounts'>[] }
     const accsJson = (await accsRes.json()) as { items?: BankAccountRecord[] }
